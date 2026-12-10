@@ -565,6 +565,90 @@ setup:
           query: 'FROM ne_flattened | NESTED_EXPAND items | EVAL size = other.attrs.size | LIMIT 10'
 
 ---
+"A key of a flattened field under a renamed nested collection is read from the expanded column":
+  - skip:
+      awaits_fix: "a nested collection is no column that RENAME takes yet, https://github.com/elastic/elasticsearch/pull/168078"
+  - requires:
+      test_runner_features: [capabilities]
+      capabilities:
+        - method: POST
+          path: /_query
+          parameters: []
+          capabilities: [flattened_keys, map_value_reads]
+      reason: "flattened keys are behind a feature flag"
+  - do:
+      indices.create:
+        index: ne_flattened_renamed
+        body:
+          settings:
+            number_of_shards: 1
+          mappings:
+            properties:
+              items:
+                type: nested
+                properties:
+                  qty:
+                    type: long
+                  attrs:
+                    type: flattened
+  - do:
+      bulk:
+        refresh: true
+        body:
+          - { "index": { "_index": "ne_flattened_renamed", "_id": "a" } }
+          - { "items": [ { "qty": 1, "attrs": { "color": "red" } } ] }
+  - do:
+      esql.query:
+        body:
+          query: 'FROM ne_flattened_renamed | RENAME items AS i | NESTED_EXPAND i | EVAL color = i.attrs.color | KEEP i.qty, color | LIMIT 10'
+  - match: { columns.0.name: i.qty }
+  - match: { columns.1.name: color }
+  - match: { columns.1.type: keyword }
+  - match: { values.0: [1, "red"] }
+
+---
+"KEEP of a key of a flattened field under a renamed nested collection":
+  - skip:
+      awaits_fix: "needs RENAME of a nested collection, https://github.com/elastic/elasticsearch/pull/168078, and a key where a column name is expected, https://github.com/elastic/esql-planning/issues/2978"
+  - requires:
+      test_runner_features: [capabilities]
+      capabilities:
+        - method: POST
+          path: /_query
+          parameters: []
+          capabilities: [flattened_keys, map_value_reads]
+      reason: "flattened keys are behind a feature flag"
+  - do:
+      indices.create:
+        index: ne_flattened_renamed
+        body:
+          settings:
+            number_of_shards: 1
+          mappings:
+            properties:
+              items:
+                type: nested
+                properties:
+                  qty:
+                    type: long
+                  attrs:
+                    type: flattened
+  - do:
+      bulk:
+        refresh: true
+        body:
+          - { "index": { "_index": "ne_flattened_renamed", "_id": "a" } }
+          - { "items": [ { "qty": 1, "attrs": { "color": "red" } } ] }
+  - do:
+      esql.query:
+        body:
+          query: 'FROM ne_flattened_renamed | RENAME items AS i | NESTED_EXPAND i | KEEP i.qty, i.attrs.color | LIMIT 10'
+  - match: { columns.0.name: i.qty }
+  - match: { columns.1.name: i.attrs.color }
+  - match: { columns.1.type: keyword }
+  - match: { values.0: [1, "red"] }
+
+---
 "A column of the query named _doc does not replace the document NESTED_EXPAND reads":
   - do:
       allowed_warnings_regex:
